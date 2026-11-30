@@ -75,11 +75,24 @@ local function forecast(meter: any?, windowMs: number): string
     return "按当前速度 · " .. duration(toFull) .. "后用完"
 end
 
+local function dayStart(offset: number): number
+    local d = os.date("*t")
+    local base = os.time({ year = d.year, month = d.month, day = d.day, hour = 0, min = 0, sec = 0 })
+    return base + offset * 86400
+end
+
 local function statsPath(offset: number): string
     local ok, path = pcall(function()
-        local d = os.date("*t")
-        local from = os.time({ year = d.year, month = d.month, day = d.day + offset, hour = 0, min = 0, sec = 0 })
-        return STATS_API .. "?from=" .. tostring(from * 1000) .. "&to=" .. tostring(os.time() * 1000) .. "&tools=summary"
+        return STATS_API .. "?from=" .. tostring(dayStart(offset) * 1000) .. "&to=" .. tostring(os.time() * 1000) .. "&tools=summary"
+    end)
+    if ok and type(path) == "string" then return path end
+    return STATS_API
+end
+
+local function dayPath(offset: number): string
+    local ok, path = pcall(function()
+        local from = dayStart(offset)
+        return STATS_API .. "?from=" .. tostring(from * 1000) .. "&to=" .. tostring((from + 86399) * 1000) .. "&tools=summary"
     end)
     if ok and type(path) == "string" then return path end
     return STATS_API
@@ -250,7 +263,7 @@ return plugin.defineWindow(function(ctx)
         task.spawn(function()
             local rows = {}
             for offset = 29, 0, -1 do
-                local d = unpackResult(Server:RequestAsync("GET", statsPath(offset)))
+                local d = unpackResult(Server:RequestAsync("GET", dayPath(offset)))
                 if type(d) == "table" then
                     local okDate, dt = pcall(function() return os.date("*t", os.time() - offset * 86400) end)
                     local label = okDate and type(dt) == "table" and string.format("%d/%d", dt.month, dt.day) or ""
@@ -646,10 +659,12 @@ return plugin.defineWindow(function(ctx)
                 end
                 table.insert(children, card("请求日志", logRows))
                 if totalPages > 1 then
-                    table.insert(children, ui.row({ gap = 8, w = "full", justify = "center" }, {
-                        ui.button({ text = "上一页", size = "small", disabled = logsPage <= 1, onPress = view:Handler(function() logsPage = math.max(1, logsPage - 1); changed:Fire() end) }),
-                        ui.text("第 " .. tostring(logsPage) .. " / " .. tostring(totalPages) .. " 页", { size = 10, color = "text-weaker" }),
-                        ui.button({ text = "下一页", size = "small", disabled = logsPage >= totalPages, onPress = view:Handler(function() logsPage = math.min(totalPages, logsPage + 1); changed:Fire() end) }),
+                    table.insert(children, ui.col({ w = "full", gap = 6, align = "center" }, {
+                        ui.row({ gap = 8, align = "center" }, {
+                            ui.button({ text = "上一页", size = "small", disabled = logsPage <= 1, onPress = view:Handler(function() logsPage = math.max(1, logsPage - 1); changed:Fire() end) }),
+                            ui.text("第 " .. tostring(logsPage) .. " / " .. tostring(totalPages) .. " 页", { size = 10, color = "text-weaker" }),
+                            ui.button({ text = "下一页", size = "small", disabled = logsPage >= totalPages, onPress = view:Handler(function() logsPage = math.min(totalPages, logsPage + 1); changed:Fire() end) }),
+                        }),
                     }))
                 end
 
