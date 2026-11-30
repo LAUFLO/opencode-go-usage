@@ -6,6 +6,10 @@ local REFRESH_SECONDS = 10
 local USAGE_RPC = "/api/rpc/opencode-go-usage/get"
 local STATS_API = "/api/experimental/session/stats"
 
+local LABEL = table.freeze({ size = 10, color = "text-weaker" })
+local SUBTITLE = table.freeze({ size = 11, color = "text-weak" })
+local HEADING = table.freeze({ size = 15, weight = "semibold" })
+
 local function pct(value: any?): number
     if type(value) ~= "number" then return 0 end
     if value < 0 then return 0 end
@@ -61,6 +65,28 @@ local function trend(history: any?, key: string): string
     if type(first) ~= "number" or type(last) ~= "number" then return "24h 采样中" end
     local diff = last - first
     return string.format("24h %s%.0f%%", diff >= 0 and "+" or "", diff)
+end
+
+local function panelCard(title: string, children: { ui.Node }): ui.Node
+    return ui.col({
+        grow = 1,
+        minW = 0,
+        gap = 6,
+        pad = 12,
+        radius = 10,
+        fill = "surface-2",
+        border = "border-weak",
+    }, {
+        ui.text(title, LABEL),
+        table.unpack(children),
+    })
+end
+
+local function metric(label: string, value: number, text: string): ui.Node
+    return ui.col({ grow = 1, minW = 0, gap = 2 }, {
+        ui.text(label, LABEL),
+        ui.metric({ value = value, text = text, size = 16, weight = "semibold" }),
+    })
 end
 
 return plugin.defineWindow(function(ctx)
@@ -126,13 +152,16 @@ return plugin.defineWindow(function(ctx)
     ctx:AddTitlebarItem({
         id = "usage",
         show = function()
-            if not snapshot then return nil end
+            if not snapshot then
+                return { label = "Go ...", title = "查看 OpenCode Go 用量", icon = "blank" }
+            end
             local rolling = snapshot.rolling and snapshot.rolling.percent
             local weekly = snapshot.weekly and snapshot.weekly.percent
             local monthly = snapshot.monthly and snapshot.monthly.percent
             return {
                 label = `Go 5h {fmt(pct(rolling))} · 周 {fmt(pct(weekly))} · 月 {fmt(pct(monthly))}`,
                 title = "查看 OpenCode Go 用量",
+                icon = "blank",
             }
         end,
         run = open,
@@ -147,23 +176,20 @@ return plugin.defineWindow(function(ctx)
             return view:Memo("go-usage", changed:Version(), function()
                 if errorText then
                     return ui.col({ w = "full", pad = 16, gap = 10, fill = "surface-1" }, {
-                        ui.text("OpenCode Go 用量", { size = 15, weight = "semibold" }),
-                        ui.text(errorText, { size = 12, color = "status-danger", wrap = true }),
-                        ui.button({
-                            text = "刷新",
-                            size = "small",
-                            onPress = view:Handler(function() refresh() end),
-                        }),
+                        ui.text("OpenCode Go 用量", HEADING),
+                        ui.text(errorText, SUBTITLE, { color = "status-danger", wrap = true }),
+                        ui.button({ text = "刷新", size = "small", onPress = view:Handler(function() refresh() end) }),
                     })
                 end
 
                 if not snapshot then
                     return ui.col({ w = "full", pad = 16, gap = 8, fill = "surface-1" }, {
-                        ui.text("正在读取用量…", { size = 12, color = "text-weak" }),
+                        ui.text("OpenCode Go 用量", HEADING),
+                        ui.text("正在读取用量…", SUBTITLE),
                     })
                 end
 
-                local function card(label: string, meter: any?, key: string)
+                local function quota(label: string, meter: any?, key: string): ui.Node
                     local value = pct(meter and meter.percent)
                     local resetsAt = meter and meter.resetsAt
                     local left: number? = nil
@@ -171,68 +197,55 @@ return plugin.defineWindow(function(ctx)
                         local ok, now = pcall(function() return os.time() * 1000 end)
                         if ok then left = resetsAt - now end
                     end
-                    return ui.col({
-                        gap = 6,
-                        pad = 12,
-                        radius = 10,
-                        fill = "surface-2",
-                        border = "border-weak",
-                    }, {
-                        ui.text(label, { size = 11, color = "text-weak" }),
-                        ui.metric({
-                            value = value,
-                            text = fmt(value),
-                            weight = "semibold",
-                            size = 22,
-                            color = tone(value),
-                        }),
-                        ui.text("重置 · " .. duration(left), { size = 10, color = "text-weaker" }),
-                        ui.text(trend(snapshot.history, key), { size = 10, color = "text-weaker" }),
+                    return panelCard(label, {
+                        ui.metric({ value = value, text = fmt(value), size = 20, weight = "semibold", color = tone(value) }),
+                        ui.text("重置 · " .. duration(left), LABEL),
+                        ui.text(trend(snapshot.history, key), LABEL),
                     })
                 end
 
                 local children = {
-                    ui.text("OpenCode Go 用量", { size = 15, weight = "semibold" }),
-                    ui.text("官方额度 · 每 10 秒刷新", { size = 11, color = "text-weak" }),
-                    card("5 小时窗口", snapshot.rolling, "rolling"),
-                    card("本周", snapshot.weekly, "weekly"),
-                    card("本月", snapshot.monthly, "monthly"),
-                    ui.button({
-                        text = "刷新",
-                        size = "small",
-                        onPress = view:Handler(function() refresh() end),
+                    ui.text("OpenCode Go 用量", HEADING),
+                    ui.text("官方额度 · 每 10 秒刷新", SUBTITLE),
+                    ui.row({ gap = 8, w = "full" }, {
+                        quota("5 小时窗口", snapshot.rolling, "rolling"),
+                        quota("本周", snapshot.weekly, "weekly"),
+                        quota("本月", snapshot.monthly, "monthly"),
                     }),
                 }
 
                 if stats then
-                    table.insert(children, ui.text("今日概览", { size = 13, weight = "semibold" }))
-                    table.insert(children, ui.row({ gap = 16, wrap = true }, {
-                        ui.text("Steps " .. tostring(stats.steps or 0), { size = 11, color = "text-base" }),
-                        ui.text("Prompts " .. tostring(stats.prompts or 0), { size = 11, color = "text-base" }),
-                        ui.text("会话 " .. tostring(stats.sessions or 0), { size = 11, color = "text-base" }),
-                        ui.text("Tokens " .. compact(tokens(stats.tokens)), { size = 11, color = "text-base" }),
+                    table.insert(children, panelCard("今日概览 · 本机统计", {
+                        ui.row({ gap = 12, w = "full" }, {
+                            metric("Steps", stats.steps or 0, tostring(stats.steps or 0)),
+                            metric("Prompts", stats.prompts or 0, tostring(stats.prompts or 0)),
+                            metric("会话", stats.sessions or 0, tostring(stats.sessions or 0)),
+                            metric("Tokens", tokens(stats.tokens), compact(tokens(stats.tokens))),
+                        }),
                     }))
+
                     if type(stats.models) == "table" and #stats.models > 0 then
-                        table.insert(children, ui.text("按模型用量 · 本机统计", { size = 13, weight = "semibold" }))
+                        local rows = {}
                         local count = math.min(8, #stats.models)
                         for i = 1, count do
                             local item = stats.models[i]
                             local model = type(item.model) == "table" and item.model or {}
-                            table.insert(children, ui.row({ gap = 10, justify = "between" }, {
-                                ui.text(tostring(model.id or "unknown"), { size = 11, truncate = true }),
+                            table.insert(rows, ui.row({ gap = 8, w = "full" }, {
+                                ui.text(tostring(model.id or "unknown"), { size = 11, grow = 1, minW = 0, truncate = true }),
                                 ui.text(tostring(item.steps or 0) .. " 请求", { size = 11, color = "text-weak" }),
                             }))
                         end
+                        table.insert(children, panelCard("按模型用量 · 本机统计", rows))
                     end
                 end
 
-                return ui.col({
-                    w = "full",
-                    pad = 16,
-                    gap = 12,
-                    fill = "surface-1",
-                    scrollY = true,
-                }, children)
+                table.insert(children, ui.button({
+                    text = "刷新",
+                    size = "small",
+                    onPress = view:Handler(function() refresh() end),
+                }))
+
+                return ui.col({ w = "full", pad = 16, gap = 12, fill = "surface-1", scrollY = true }, children)
             end)
         end,
     })
