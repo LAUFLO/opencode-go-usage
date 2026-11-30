@@ -264,7 +264,7 @@ return plugin.defineWindow(function(ctx)
         dailyLoading = true
         task.spawn(function()
             local rows, good = {}, 0
-            for offset = 29, 0, -1 do
+            for offset = -29, 0, 1 do
                 local d = unpackResult(Server:RequestAsync("GET", dayPath(offset)))
                 if type(d) == "table" then
                     local tv = tokens(d.tokens)
