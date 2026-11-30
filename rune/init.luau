@@ -447,7 +447,7 @@ return plugin.defineWindow(function(ctx)
                 }))
 
                 local function section(title: string, hint: string): ui.Node
-                    return ui.row({ gap = 8, w = "full", align = "baseline" }, {
+                    return ui.row({ gap = 8, w = "full", align = "center" }, {
                         ui.text(title, { size = 13, weight = "semibold" }),
                         ui.text(hint, { size = 11, color = "text-weak" }),
                     })
