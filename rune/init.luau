@@ -257,20 +257,26 @@ return plugin.defineWindow(function(ctx)
         return nil
     end
 
+    local dailyLoading = false
+
     local function loadDailySeries()
-        if dailyLoaded then return end
-        dailyLoaded = true
+        if dailyLoaded or dailyLoading then return end
+        dailyLoading = true
         task.spawn(function()
-            local rows = {}
+            local rows, good = {}, 0
             for offset = 29, 0, -1 do
                 local d = unpackResult(Server:RequestAsync("GET", dayPath(offset)))
                 if type(d) == "table" then
-                    local okDate, dt = pcall(function() return os.date("*t", os.time() - offset * 86400) end)
+                    local tv = tokens(d.tokens)
+                    if tv > 0 then good += 1 end
+                    local okDate, dt = pcall(function() return os.date("*t", dayStart(offset)) end)
                     local label = okDate and type(dt) == "table" and string.format("%d/%d", dt.month, dt.day) or ""
-                    table.insert(rows, { steps = d.steps or 0, tokens = tokens(d.tokens), date = label })
+                    table.insert(rows, { steps = d.steps or 0, tokens = tv, date = label })
                 end
             end
             dailySeries = rows
+            dailyLoaded = good > 0
+            dailyLoading = false
             changed:Fire()
         end)
     end
@@ -335,6 +341,7 @@ return plugin.defineWindow(function(ctx)
             table.sort(logs, function(a, b) return a.at > b.at end)
             requestLogs = logs
             changed:Fire()
+            if not dailyLoaded then loadDailySeries() end
         end)
     end
 
