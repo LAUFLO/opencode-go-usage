@@ -4,6 +4,7 @@ local ui = require("@opencode/ui")
 
 local REFRESH_SECONDS = 30
 local USAGE_RPC = "/api/rpc/opencode-go-usage/get"
+local CONSOLE_USAGE_RPC = "/api/rpc/opencode-go-usage/consoleUsage"
 local MODELS_RPC = "/api/rpc/opencode-go-usage/models"
 local STATS_API = "/api/experimental/session/stats"
 local LIMITS_API = "/api/experimental/usage/limits"
@@ -242,7 +243,7 @@ return plugin.defineWindow(function(ctx)
     local System = ctx:GetService("System")
     local changed = ctx:CreateSignal()
 
-    local snapshot, today, week, month, yesterday: any? = nil, nil, nil, nil, nil
+    local snapshot, today, week, month, yesterday, consoleUsage: any? = nil, nil, nil, nil, nil, nil
     local limits, catalog: any? = nil, nil
     local errorText: string? = nil
     local fetching = false
@@ -293,6 +294,7 @@ return plugin.defineWindow(function(ctx)
             local rLimits = Server:RequestAsync("GET", LIMITS_API)
             local rModels = Server:RequestAsync("POST", MODELS_RPC, { input = {} })
             local rSessions = Server:RequestAsync("GET", SESSION_API .. "?limit=3&order=desc")
+            local rConsole = Server:RequestAsync("POST", CONSOLE_USAGE_RPC, { input = {} })
             fetching = false
 
             if res.ok and res.json then
@@ -309,6 +311,7 @@ return plugin.defineWindow(function(ctx)
             month = unpackResult(rMonth)
             yesterday = unpackResult(rYest)
             limits = unpackResult(rLimits)
+            consoleUsage = unpackResult(rConsole)
 
             local modelData = unpackResult(rModels)
             if type(modelData) == "table" and type(modelData.models) == "table" then
@@ -481,6 +484,16 @@ return plugin.defineWindow(function(ctx)
                         ui.text("重置 · " .. duration(left), { size = 10, color = "text-weaker" }),
                         ui.text(forecast(meter, windowMs), { size = 10, color = "text-weaker" }),
                     })
+                end
+
+                if consoleUsage and consoleUsage.ok then
+                    local total = type(consoleUsage.total) == "table" and consoleUsage.total or {}
+                    table.insert(children, section("官方工作区用量", "Console Usage export · 近 30 天"))
+                    table.insert(children, ui.row({ gap = 10, w = "full" }, {
+                        tile("Cost", 0, money(type(total.cost) == "number" and total.cost or 0), "工作区真实成本"),
+                        tile("Requests", type(total.requests) == "number" and total.requests or 0, tostring(type(total.requests) == "number" and total.requests or 0), "工作区请求数"),
+                        tile("Tokens", type(total.tokens) == "number" and total.tokens or 0, compact(type(total.tokens) == "number" and total.tokens or 0), "工作区 tokens"),
+                    }))
                 end
 
                 table.insert(children, ui.row({ gap = 10, w = "full" }, {

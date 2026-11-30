@@ -4,6 +4,7 @@ import {
   GoUsage,
   type GoModel,
   type GoModels,
+  type ConsoleUsage,
   type LedgerDay,
   type Meter,
   type PeakPrice,
@@ -16,6 +17,8 @@ import { createLedger } from "./src/server/ledger.ts"
 const USAGE_ENDPOINT = "https://opencode.ai/zen/go/v1/usage"
 const MODELS_ENDPOINT = "https://opencode.ai/zen/go/v1/models"
 const CONSOLE_MODELS_ENDPOINT = "https://opencode.ai/inference/v1/models"
+const CONSOLE_USAGE_ENDPOINT = "https://opencode.ai/console/api/v2/usage/export?range=30d"
+const CONSOLE_USAGE_TTL = 5 * 60_000
 const USAGE_TTL = 15_000
 const MODELS_TTL = 10 * 60_000
 const SAMPLE_INTERVAL = 60_000
@@ -403,6 +406,152 @@ export default Plugin.define({
       }
     })()
 
+    const parseCsv = (text: string): string[][] => {
+      const rows: string[][] = []
+      let row: string[] = []
+      let field = ""
+      let quoted = false
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i]
+        if (quoted) {
+          if (ch === '"' && text[i + 1] === '"') {
+            field += '"'
+            i += 1
+          } else if (ch === '"') {
+            quoted = false
+          } else {
+            field += ch
+          }
+        } else if (ch === '"') {
+          quoted = true
+        } else if (ch === ',') {
+          row.push(field)
+          field = ""
+        } else if (ch === '\n') {
+          row.push(field)
+          rows.push(row)
+          row = []
+          field = ""
+        } else if (ch !== '\r') {
+          field += ch
+        }
+      }
+      if (field || row.length > 0) {
+        row.push(field)
+        rows.push(row)
+      }
+      return rows
+    }
+
+    let consoleUsageCache: { at: number; value: ConsoleUsage } | undefined
+    let consoleUsageInflight: Promise<ConsoleUsage> | undefined
+
+    const readConsoleUsage = async (refresh: boolean): Promise<ConsoleUsage> => {
+      if (!refresh && consoleUsageCache && Date.now() - consoleUsageCache.at < CONSOLE_USAGE_TTL) {
+        return consoleUsageCache.value
+      }
+      if (consoleUsageInflight) return consoleUsageInflight
+
+      consoleUsageInflight = (async () => {
+        const empty: ConsoleUsage = {
+          ok: false,
+          status: 0,
+          days: [],
+          models: [],
+          total: { requests: 0, tokens: 0, cost: 0 },
+        }
+        const credential = await getCredential()
+        if ("error" in credential) return { ...empty, error: credential.error }
+
+        try {
+          const response = await fetch(CONSOLE_USAGE_ENDPOINT, {
+            headers: {
+              Authorization: `Bearer ${credential.key}`,
+              Accept: "text/csv",
+            },
+          })
+          if (!response.ok) {
+            return { ...empty, status: response.status, error: `Usage export 返回 HTTP ${response.status}` }
+          }
+
+          const rows = parseCsv(await response.text())
+          const header = rows[0] ?? []
+          const column = (name: string) => header.indexOf(name)
+          const iDay = column("day")
+          const iRequests = column("requests")
+          const iInput = column("input_tokens")
+          const iOutput = column("output_tokens")
+          const iCacheRead = column("cache_read_tokens")
+          const iCache5m = column("cache_write_5m_tokens")
+          const iCache1h = column("cache_write_1h_tokens")
+          const iCost = column("cost_usd")
+          const iProvider = column("provider")
+          const iModel = column("model")
+
+          const dayMap = new Map<string, { requests: number; tokens: number; cost: number }>()
+          const modelMap = new Map<string, ConsoleUsage["models"][number]>()
+          const total = { requests: 0, tokens: 0, cost: 0 }
+
+          for (const row of rows.slice(1)) {
+            const day = iDay >= 0 ? String(row[iDay] ?? "") : ""
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+
+            const requests = iRequests >= 0 ? Number(row[iRequests]) || 0 : 0
+            const tokens =
+              (iInput >= 0 ? Number(row[iInput]) || 0 : 0) +
+              (iOutput >= 0 ? Number(row[iOutput]) || 0 : 0) +
+              (iCacheRead >= 0 ? Number(row[iCacheRead]) || 0 : 0) +
+              (iCache5m >= 0 ? Number(row[iCache5m]) || 0 : 0) +
+              (iCache1h >= 0 ? Number(row[iCache1h]) || 0 : 0)
+            const cost = iCost >= 0 ? Number(row[iCost]) || 0 : 0
+            const provider = iProvider >= 0 ? String(row[iProvider] ?? "") : ""
+            const model = iModel >= 0 ? String(row[iModel] ?? "") : ""
+
+            const dayValue = dayMap.get(day) ?? { requests: 0, tokens: 0, cost: 0 }
+            dayValue.requests += requests
+            dayValue.tokens += tokens
+            dayValue.cost += cost
+            dayMap.set(day, dayValue)
+
+            const modelKey = `${provider}/${model}`
+            const modelValue = modelMap.get(modelKey) ?? {
+              provider,
+              model,
+              requests: 0,
+              tokens: 0,
+              cost: 0,
+            }
+            modelValue.requests += requests
+            modelValue.tokens += tokens
+            modelValue.cost += cost
+            modelMap.set(modelKey, modelValue)
+
+            total.requests += requests
+            total.tokens += tokens
+            total.cost += cost
+          }
+
+          const value: ConsoleUsage = {
+            ok: true,
+            status: response.status,
+            days: [...dayMap.entries()]
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .map(([date, item]) => ({ date, ...item })),
+            models: [...modelMap.values()].sort((a, b) => b.cost - a.cost),
+            total,
+          }
+          consoleUsageCache = { at: Date.now(), value }
+          return value
+        } catch (error) {
+          return { ...empty, error: String(error) }
+        }
+      })().finally(() => {
+        consoleUsageInflight = undefined
+      })
+
+      return consoleUsageInflight
+    }
+
     await ctx.rpc.register(GoUsage, {
       get: async (input) => readUsage((input as { refresh?: boolean } | undefined)?.refresh === true),
       models: async (input) => readModels((input as { refresh?: boolean } | undefined)?.refresh === true),
@@ -414,6 +563,8 @@ export default Plugin.define({
         const value = input as { directory: string; days: LedgerDay[] }
         return { added: ledger.backfill(value.directory, value.days) }
       },
+      consoleUsage: async (input) =>
+        readConsoleUsage((input as { refresh?: boolean } | undefined)?.refresh === true),
     })
 
     return async () => {

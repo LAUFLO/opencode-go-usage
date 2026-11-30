@@ -1,5 +1,5 @@
 import { Show, createMemo, onMount, type Accessor } from "solid-js"
-import type { GoModel, Meter, UsageSnapshot } from "../rpc.ts"
+import type { ConsoleUsage, GoModel, Meter, UsageSnapshot } from "../rpc.ts"
 import type { ConsoleLimits, Prefs, StatsBundle } from "./types"
 import type { RequestLog } from "./logs"
 import { Sparkline } from "./charts"
@@ -11,7 +11,10 @@ import {
   formatCountdown,
   formatDateTime,
   formatDuration,
+  formatMoney,
+  formatNumber,
   formatReset,
+  formatTokens,
   forecastReset,
   tone,
 } from "./format"
@@ -108,6 +111,8 @@ export function UsagePage(props: {
   logs: Accessor<RequestLog[] | undefined>
   logsError: Accessor<string | undefined>
   logsLoading: Accessor<boolean>
+  logsLimit: Accessor<number>
+  consoleUsage: Accessor<ConsoleUsage | undefined>
   onLoadLogs: () => void
   onRefreshLogs: () => void
   dark: Accessor<boolean>

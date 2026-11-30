@@ -2,7 +2,7 @@ import { createEffect, createSignal } from "solid-js"
 import { Schema } from "effect"
 import { Command, MenuItem, Panel, Plugin, Slot, Store } from "@opencode/plugin/gui"
 import type { PanelTab } from "@opencode/plugin/gui"
-import { GoUsage, type GoModel, type GoModels, type LedgerDay, type UsageSnapshot } from "./rpc.ts"
+import { GoUsage, type ConsoleUsage, type GoModel, type GoModels, type LedgerDay, type UsageSnapshot } from "./rpc.ts"
 import type { ConsoleLimits, Prefs, SessionStats, StatsBundle } from "./gui/types.ts"
 import { loadStatsBundle, mergeLedger } from "./gui/stats.ts"
 import { loadRequestLogs, type RequestLog } from "./gui/logs.ts"
@@ -46,6 +46,7 @@ export default Plugin.define({
     const [models, setModels] = createSignal<GoModel[]>([])
     const [stats, setStats] = createSignal<StatsBundle | undefined>()
     const [limits, setLimits] = createSignal<ConsoleLimits | undefined>()
+    const [consoleUsage, setConsoleUsage] = createSignal<ConsoleUsage | undefined>()
     const [projects, setProjects] = createSignal<{ id: string; name: string }[]>([])
     const [logs, setLogs] = createSignal<RequestLog[] | undefined>()
     const [logsError, setLogsError] = createSignal<string | undefined>()
@@ -183,6 +184,15 @@ export default Plugin.define({
         if (!disposed) setLimits((result ?? null) as ConsoleLimits)
       } catch {
         if (!disposed) setLimits(undefined)
+      }
+    }
+
+    const loadConsoleUsage = async (refresh = false) => {
+      try {
+        const result = (await ctx.client.rpc(GoUsage).consoleUsage({ refresh })) as ConsoleUsage
+        if (!disposed) setConsoleUsage(result)
+      } catch {
+        if (!disposed) setConsoleUsage(undefined)
       }
     }
 

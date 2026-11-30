@@ -81,6 +81,30 @@ export type LedgerDay = {
   models: LedgerModel[]
 }
 
+export type ConsoleUsageDay = {
+  date: string
+  requests: number
+  tokens: number
+  cost: number
+}
+
+export type ConsoleUsageModel = {
+  provider: string
+  model: string
+  requests: number
+  tokens: number
+  cost: number
+}
+
+export type ConsoleUsage = {
+  ok: boolean
+  status: number
+  error?: string
+  days: ConsoleUsageDay[]
+  models: ConsoleUsageModel[]
+  total: { requests: number; tokens: number; cost: number }
+}
+
 const MeterSchema = {
   type: "object",
   properties: {
@@ -213,6 +237,31 @@ const LedgerDaySchema = {
   additionalProperties: false,
 }
 
+const ConsoleUsageDaySchema = {
+  type: "object",
+  properties: {
+    date: { type: "string" },
+    requests: { type: "number" },
+    tokens: { type: "number" },
+    cost: { type: "number" },
+  },
+  required: ["date", "requests", "tokens", "cost"],
+  additionalProperties: false,
+}
+
+const ConsoleUsageModelSchema = {
+  type: "object",
+  properties: {
+    provider: { type: "string" },
+    model: { type: "string" },
+    requests: { type: "number" },
+    tokens: { type: "number" },
+    cost: { type: "number" },
+  },
+  required: ["provider", "model", "requests", "tokens", "cost"],
+  additionalProperties: false,
+}
+
 export const GoUsage = Rpc.define({
   id: "opencode-go-usage",
   methods: {
@@ -292,6 +341,37 @@ export const GoUsage = Rpc.define({
           added: { type: "number" },
         },
         required: ["added"],
+        additionalProperties: false,
+      },
+    },
+    consoleUsage: {
+      input: {
+        type: "object",
+        properties: {
+          refresh: { type: "boolean" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          status: { type: "number" },
+          error: { type: "string" },
+          days: { type: "array", items: ConsoleUsageDaySchema },
+          models: { type: "array", items: ConsoleUsageModelSchema },
+          total: {
+            type: "object",
+            properties: {
+              requests: { type: "number" },
+              tokens: { type: "number" },
+              cost: { type: "number" },
+            },
+            required: ["requests", "tokens", "cost"],
+            additionalProperties: false,
+          },
+        },
+        required: ["ok", "status", "days", "models", "total"],
         additionalProperties: false,
       },
     },
