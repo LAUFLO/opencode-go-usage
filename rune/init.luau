@@ -128,22 +128,36 @@ local function sparkline(history: any?, key: string, color: string): ui.Node
     return ui.row({ gap = 1, h = 34, align = "end" }, bars)
 end
 
+local function shortDate(date: any?): string
+    if type(date) ~= "string" then return "" end
+    local parts = string.split(date, "-")
+    if #parts >= 3 then return tostring(tonumber(parts[2]) or 0) .. "/" .. tostring(tonumber(parts[3]) or 0) end
+    return ""
+end
+
 local function barChart(activity: any?, limit: number, color: string): ui.Node
     if type(activity) ~= "table" or #activity == 0 then return ui.text("暂无趋势数据", { size = 10, color = "text-weaker" }) end
     local n = math.min(limit, #activity)
     local values, hi = {}, 1
     for i = #activity - n + 1, #activity do
         local v = activity[i] and activity[i].steps or 0
-        table.insert(values, v)
+        table.insert(values, { value = v, label = shortDate(activity[i] and activity[i].date) })
         if v > hi then hi = v end
     end
     local bars = {}
-    for _, v in ipairs(values) do
-        table.insert(bars, ui.col({ grow = 1, minW = 0, gap = 2, align = "center" }, {
-            ui.box({ w = 8, h = 2 + (v / hi) * 70, radius = 2, fill = color }),
+    for i, item in ipairs(values) do
+        local v = item.value
+        local showLabel = n <= 7 or i % 5 == 0
+        table.insert(bars, ui.col({
+            grow = 1, minW = 0, gap = 2, align = "center",
+            help = string.format("%s  %d steps", item.label ~= "" and item.label or ("第 " .. tostring(i) .. " 天"), v),
+        }, {
+            ui.text(showLabel and compact(v) or "", { size = 9, color = "text-weaker" }),
+            ui.box({ w = 10, h = 2 + (v / hi) * 64, radius = 2, fill = color }),
+            ui.text(showLabel and item.label or "", { size = 9, color = "text-weaker" }),
         }))
     end
-    return ui.row({ gap = 4, h = 86, align = "end", w = "full" }, bars)
+    return ui.row({ gap = 4, h = 110, align = "end", w = "full" }, bars)
 end
 
 local function priceOf(model: any?): { input: number, output: number, read: number, write: number }
@@ -237,7 +251,9 @@ return plugin.defineWindow(function(ctx)
             for offset = 29, 0, -1 do
                 local d = unpackResult(Server:RequestAsync("GET", statsPath(offset)))
                 if type(d) == "table" then
-                    table.insert(rows, { steps = d.steps or 0, tokens = tokens(d.tokens) })
+                    local okDate, dt = pcall(function() return os.date("*t", os.time() - offset * 86400) end)
+                    local label = okDate and type(dt) == "table" and string.format("%d/%d", dt.month, dt.day) or ""
+                    table.insert(rows, { steps = d.steps or 0, tokens = tokens(d.tokens), date = label })
                 end
             end
             dailySeries = rows
@@ -320,16 +336,22 @@ return plugin.defineWindow(function(ctx)
         local values, hi = {}, 1
         for i = start, #dailySeries do
             local v = dailySeries[i] and dailySeries[i].tokens or 0
-            table.insert(values, v)
+            table.insert(values, { value = v, label = dailySeries[i] and dailySeries[i].date or "" })
             if v > hi then hi = v end
         end
         local bars = {}
-        for _, v in ipairs(values) do
-            table.insert(bars, ui.col({ grow = 1, minW = 0, align = "center" }, {
-                ui.box({ w = 8, h = 2 + (v / hi) * 70, radius = 2, fill = "accent" }),
+        for i, item in ipairs(values) do
+            local showLabel = n <= 7 or i % 5 == 0
+            table.insert(bars, ui.col({
+                grow = 1, minW = 0, gap = 2, align = "center",
+                help = item.label .. "  " .. compact(item.value) .. " tokens",
+            }, {
+                ui.text(showLabel and compact(item.value) or "", { size = 9, color = "text-weaker" }),
+                ui.box({ w = 8, h = 2 + (item.value / hi) * 64, radius = 2, fill = "accent" }),
+                ui.text(showLabel and item.label or "", { size = 9, color = "text-weaker" }),
             }))
         end
-        return ui.row({ gap = 4, h = 86, align = "end", w = "full" }, bars)
+        return ui.row({ gap = 4, h = 110, align = "end", w = "full" }, bars)
     end
 
     local function open() Layout:TogglePanel("usage") end
@@ -505,10 +527,10 @@ return plugin.defineWindow(function(ctx)
                 local modelStats = modelRange == "week" and week or month
                 table.insert(children, section("按模型用量", "本机统计 · " .. (modelRange == "week" and "本周" or "本月") .. " · " .. tostring(modelStats and modelStats.steps or 0) .. " steps"))
                 table.insert(children, ui.row({ gap = 6, w = "full", wrap = true }, {
-                    ui.button({ text = modelRange == "week" and "本周 ●" or "本周", size = "small", onPress = view:Handler(function() modelRange = "week"; changed:Fire() end) }),
-                    ui.button({ text = modelRange == "month" and "本月 ●" or "本月", size = "small", onPress = view:Handler(function() modelRange = "month"; changed:Fire() end) }),
-                    ui.button({ text = modelScope == "go" and "仅 Go 模型 ●" or "仅 Go 模型", size = "small", onPress = view:Handler(function() modelScope = "go"; changed:Fire() end) }),
-                    ui.button({ text = modelScope == "all" and "全部模型 ●" or "全部模型", size = "small", onPress = view:Handler(function() modelScope = "all"; changed:Fire() end) }),
+                    ui.button({ text = "本周", size = "small", pressed = modelRange == "week", onPress = view:Handler(function() modelRange = "week"; changed:Fire() end) }),
+                    ui.button({ text = "本月", size = "small", pressed = modelRange == "month", onPress = view:Handler(function() modelRange = "month"; changed:Fire() end) }),
+                    ui.button({ text = "仅 Go 模型", size = "small", pressed = modelScope == "go", onPress = view:Handler(function() modelScope = "go"; changed:Fire() end) }),
+                    ui.button({ text = "全部模型", size = "small", pressed = modelScope == "all", onPress = view:Handler(function() modelScope = "all"; changed:Fire() end) }),
                     ui.button({ text = showCost and "隐藏金额" or "显示金额", size = "small", onPress = view:Handler(function() showCost = not showCost; changed:Fire() end) }),
                 }))
 
@@ -632,12 +654,6 @@ return plugin.defineWindow(function(ctx)
 
                 table.insert(children, ui.text("额度百分比来自 OpenCode Go 官方接口；今日、趋势、按模型数据来自本机 OpenCode 会话统计，只包含这台机器。", { size = 10, color = "text-weaker", wrap = true }))
                 table.insert(children, ui.text("金额是按公开价格表估算的参考值，不能替代官方账单。", { size = 10, color = "text-weaker", wrap = true }))
-                table.insert(children, ui.button({
-                    text = "查看官方 Go 用量与限额说明",
-                    size = "small",
-                    onPress = view:Handler(function() System:OpenExternal("https://opencode.ai/v2/docs/console/go/") end),
-                }))
-                table.insert(children, ui.button({ text = "刷新", size = "small", onPress = view:Handler(function() refresh() end) }))
 
                 return ui.col({ w = "full", pad = 14, gap = 14, fill = "surface-1", scrollY = true }, children)
             end)
