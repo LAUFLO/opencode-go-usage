@@ -488,7 +488,10 @@ return plugin.defineWindow(function(ctx)
 
                 if consoleUsage and consoleUsage.ok then
                     local total = type(consoleUsage.total) == "table" and consoleUsage.total or {}
-                    table.insert(children, section("官方工作区用量", "Console Usage export · 近 30 天"))
+                    table.insert(children, ui.row({ gap = 8, w = "full", align = "center" }, {
+                        ui.text("官方工作区用量", { size = 13, weight = "semibold" }),
+                        ui.text("Console Usage export · 近 30 天", { size = 11, color = "text-weak" }),
+                    }))
                     table.insert(children, ui.row({ gap = 10, w = "full" }, {
                         tile("Cost", 0, money(type(total.cost) == "number" and total.cost or 0), "工作区真实成本"),
                         tile("Requests", type(total.requests) == "number" and total.requests or 0, tostring(type(total.requests) == "number" and total.requests or 0), "工作区请求数"),
