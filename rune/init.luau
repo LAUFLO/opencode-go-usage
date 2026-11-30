@@ -173,7 +173,7 @@ local function isPeak(peak: any?, now: number): boolean
     end
     local minutes = (utc.hour or 0) * 60 + (utc.min or 0)
     for _, w in ipairs(peak.windows) do
-        local s, e = toMinutes(tostring(w.start or "")), toMinutes(tostring(w.end or ""))
+        local s, e = toMinutes(tostring(w.start or "")), toMinutes(tostring(w["end"] or ""))
         if e >= s then
             if minutes >= s and minutes < e then return true end
         elseif minutes >= s or minutes < e then
