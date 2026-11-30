@@ -126,22 +126,6 @@ local function progressBar(value: number): ui.Node
     })
 end
 
-local function sparkline(history: any?, key: string, color: string): ui.Node
-    if type(history) ~= "table" or #history < 2 then return ui.text("24h 采样中", { size = 10, color = "text-weaker" }) end
-    local values, lo, hi = {}, math.huge, -math.huge
-    for _, s in ipairs(history) do
-        local v = s and s[key]
-        if type(v) == "number" then table.insert(values, v); if v < lo then lo = v end; if v > hi then hi = v end end
-    end
-    if #values < 2 then return ui.text("24h 采样中", { size = 10, color = "text-weaker" }) end
-    if hi - lo < 0.05 then return ui.text("24h 稳定 · " .. fmt(hi), { size = 9, color = "text-weaker" }) end
-    local span = math.max(0.25, hi - lo)
-    local bars = {}
-    for _, v in ipairs(values) do
-        table.insert(bars, ui.box({ w = 3, h = 3 + ((v - lo) / span) * 27, grow = 1, radius = 1, fill = color }))
-    end
-    return ui.row({ gap = 1, h = 34, align = "end" }, bars)
-end
 
 local function shortDate(date: any?): string
     if type(date) ~= "string" then return "" end
@@ -480,7 +464,6 @@ return plugin.defineWindow(function(ctx)
                             ui.text(rule, { size = 10, color = "text-weaker" }),
                             ui.text(trend(snapshot.history, key), { size = 10, color = "text-weaker" }),
                         }),
-                        sparkline(snapshot.history, key, tone(value)),
                         ui.text("重置 · " .. duration(left), { size = 10, color = "text-weaker" }),
                         ui.text(forecast(meter, windowMs), { size = 10, color = "text-weaker" }),
                     })

@@ -2,7 +2,6 @@ import { Show, createMemo, onMount, type Accessor } from "solid-js"
 import type { ConsoleUsage, GoModel, Meter, UsageSnapshot } from "../rpc.ts"
 import type { ConsoleLimits, Prefs, StatsBundle } from "./types"
 import type { RequestLog } from "./logs"
-import { Sparkline } from "./charts"
 import { Select } from "./select"
 import { estimateCost, averageContext } from "./model-table"
 import { ConsoleSection, DataNotes, HealthSection, LogsSection, ModelSection, TodaySection, TrendSection } from "./sections"
@@ -29,7 +28,6 @@ function MeterCard(props: {
   hint: string
   rule: string
   meter?: Meter
-  points: number[]
   trend: string
   windowMs: number
 }) {
@@ -83,8 +81,6 @@ function MeterCard(props: {
         <span>{props.meter?.limited ? "已触发限流" : props.rule}</span>
         <span>{props.trend}</span>
       </div>
-
-      <Sparkline points={props.points} height={34} color={tone(percent())} />
 
       <div style="font-size:10px;opacity:0.5;" title={formatReset(props.meter?.resetsAt)}>
         重置 · {reset()}
@@ -238,7 +234,6 @@ export function UsagePage(props: {
             hint="滚动窗口"
             rule="官方：月度额度的 20%"
             meter={props.usage()?.rolling}
-            points={points("rolling")}
             trend={trend("rolling")}
             windowMs={5 * 60 * 60_000}
           />
@@ -247,7 +242,6 @@ export function UsagePage(props: {
             hint="每周额度"
             rule="官方：月度额度的 50%"
             meter={props.usage()?.weekly}
-            points={points("weekly")}
             trend={trend("weekly")}
             windowMs={7 * 24 * 60 * 60_000}
           />
@@ -256,7 +250,6 @@ export function UsagePage(props: {
             hint="每月额度"
             rule="官方：100%"
             meter={props.usage()?.monthly}
-            points={points("monthly")}
             trend={trend("monthly")}
             windowMs={30 * 24 * 60 * 60_000}
           />
