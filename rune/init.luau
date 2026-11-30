@@ -120,6 +120,7 @@ local function sparkline(history: any?, key: string, color: string): ui.Node
         if type(v) == "number" then table.insert(values, v); if v < lo then lo = v end; if v > hi then hi = v end end
     end
     if #values < 2 then return ui.text("24h 采样中", { size = 10, color = "text-weaker" }) end
+    if hi - lo < 0.05 then return ui.text("24h 稳定 · " .. fmt(hi), { size = 9, color = "text-weaker" }) end
     local span = math.max(0.25, hi - lo)
     local bars = {}
     for _, v in ipairs(values) do
