@@ -156,9 +156,62 @@ local function priceOf(model: any?): { input: number, output: number, read: numb
     }
 end
 
+local function toMinutes(value: string): number
+    local h, m = string.match(value, "(%d+):(%d+)")
+    return (tonumber(h) or 0) * 60 + (tonumber(m) or 0)
+end
+
+local function isPeak(peak: any?, now: number): boolean
+    if type(peak) ~= "table" or type(peak.windows) ~= "table" then return false end
+    local ok, utc = pcall(function() return os.date("!*t", math.floor(now / 1000)) end)
+    if not ok or type(utc) ~= "table" then return false end
+    local day = (utc.wday or 1) - 1
+    if type(peak.utcDays) == "table" and #peak.utcDays > 0 then
+        local found = false
+        for _, d in ipairs(peak.utcDays) do if d == day then found = true end end
+        if not found then return false end
+    end
+    local minutes = (utc.hour or 0) * 60 + (utc.min or 0)
+    for _, w in ipairs(peak.windows) do
+        local s, e = toMinutes(tostring(w.start or "")), toMinutes(tostring(w.end or ""))
+        if e >= s then
+            if minutes >= s and minutes < e then return true end
+        elseif minutes >= s or minutes < e then
+            return true
+        end
+    end
+    return false
+end
+
+local function priceFor(model: any?, contextTokens: number, now: number)
+    local p = priceOf(model)
+    if type(model) ~= "table" then return p end
+    if type(model.tiers) == "table" then
+        local best = -1
+        for _, tier in ipairs(model.tiers) do
+            if type(tier) == "table" and type(tier.contextGt) == "number" and contextTokens > tier.contextGt and tier.contextGt > best then
+                best = tier.contextGt
+                p.input = type(tier.input) == "number" and tier.input or p.input
+                p.output = type(tier.output) == "number" and tier.output or p.output
+                p.read = type(tier.cacheRead) == "number" and tier.cacheRead or p.read
+                p.write = type(tier.cacheWrite) == "number" and tier.cacheWrite or p.write
+            end
+        end
+    end
+    if type(model.peak) == "table" and isPeak(model.peak, now) then
+        local factor = type(model.peak.factor) == "number" and model.peak.factor or 1
+        p.input *= factor
+        p.output *= factor
+        p.read *= factor
+        p.write *= factor
+    end
+    return p
+end
+
 return plugin.defineWindow(function(ctx)
     local Server = ctx:GetService("Server")
     local Layout = ctx:GetService("Layout")
+    local System = ctx:GetService("System")
     local changed = ctx:CreateSignal()
 
     local snapshot, today, week, month, yesterday: any? = nil, nil, nil, nil, nil
@@ -167,6 +220,30 @@ return plugin.defineWindow(function(ctx)
     local fetching = false
     local modelRange, modelScope, showCost, logsPage = "month", "all", true, 1
     local requestLogs: { any } = {}
+    local dailySeries: { any } = {}
+    local dailyLoaded = false
+    local copyState = ""
+
+    local function unpackResult(r: any): any?
+        if r.ok and r.json then return r.json.data or r.json.output or r.json end
+        return nil
+    end
+
+    local function loadDailySeries()
+        if dailyLoaded then return end
+        dailyLoaded = true
+        task.spawn(function()
+            local rows = {}
+            for offset = 29, 0, -1 do
+                local d = unpackResult(Server:RequestAsync("GET", statsPath(offset)))
+                if type(d) == "table" then
+                    table.insert(rows, { steps = d.steps or 0, tokens = tokens(d.tokens) })
+                end
+            end
+            dailySeries = rows
+            changed:Fire()
+        end)
+    end
 
     local function refresh()
         if fetching then return end
@@ -181,11 +258,6 @@ return plugin.defineWindow(function(ctx)
             local rModels = Server:RequestAsync("POST", MODELS_RPC, { input = {} })
             local rSessions = Server:RequestAsync("GET", SESSION_API .. "?limit=3&order=desc")
             fetching = false
-
-            local function unpackResult(r: any): any?
-                if r.ok and r.json then return r.json.data or r.json.output or r.json end
-                return nil
-            end
 
             if res.ok and res.json then
                 local data = res.json.output or res.json
@@ -237,9 +309,28 @@ return plugin.defineWindow(function(ctx)
     end
 
     refresh()
+    loadDailySeries()
     task.spawn(function()
         while true do task.wait(REFRESH_SECONDS); refresh() end
     end)
+
+    local function tokenBars(n: number): ui.Node
+        if #dailySeries == 0 then return ui.text("逐日统计加载中…", { size = 10, color = "text-weaker" }) end
+        local start = math.max(1, #dailySeries - n + 1)
+        local values, hi = {}, 1
+        for i = start, #dailySeries do
+            local v = dailySeries[i] and dailySeries[i].tokens or 0
+            table.insert(values, v)
+            if v > hi then hi = v end
+        end
+        local bars = {}
+        for _, v in ipairs(values) do
+            table.insert(bars, ui.col({ grow = 1, minW = 0, align = "center" }, {
+                ui.box({ w = 8, h = 2 + (v / hi) * 70, radius = 2, fill = "accent" }),
+            }))
+        end
+        return ui.row({ gap = 4, h = 86, align = "end", w = "full" }, bars)
+    end
 
     local function open() Layout:TogglePanel("usage") end
 
@@ -295,7 +386,27 @@ return plugin.defineWindow(function(ctx)
                             ui.text(connected and "已连接" or "未连接", { size = 11, color = connected and "status-success" or "status-danger" }),
                         }),
                         ui.text("官方额度 + 本机 OpenCode 统计 · 每 " .. tostring(REFRESH_SECONDS) .. " 秒自动刷新", { size = 11, color = "text-weak" }),
-                        ui.button({ text = "刷新", size = "small", onPress = view:Handler(function() refresh() end) }),
+                        ui.row({ gap = 6, w = "full", wrap = true }, {
+                            ui.button({ text = "刷新", size = "small", onPress = view:Handler(function() refresh() end) }),
+                            ui.button({
+                                text = copyState == "ok" and "已复制" or "复制摘要",
+                                size = "small",
+                                onPress = view:Handler(function()
+                                    local r = snapshot.rolling and snapshot.rolling.percent or 0
+                                    local w = snapshot.weekly and snapshot.weekly.percent or 0
+                                    local m = snapshot.monthly and snapshot.monthly.percent or 0
+                                    local text = string.format("OpenCode Go 用量\n5h %.0f%% · 周 %.0f%% · 月 %.0f%%", pct(r), pct(w), pct(m))
+                                    if today then
+                                        text = text .. "\n今日 " .. tostring(today.steps or 0) .. " steps · " .. compact(tokens(today.tokens)) .. " tokens"
+                                    end
+                                    System:CopyText(text)
+                                    copyState = "ok"
+                                    changed:Fire()
+                                    task.delay(1.6, function() copyState = ""; changed:Fire() end)
+                                end),
+                            }),
+                            ui.button({ text = "打开 Console", size = "small", onPress = view:Handler(function() System:OpenExternal("https://opencode.ai/console") end) }),
+                        }),
                     }),
                 }
 
@@ -346,7 +457,9 @@ return plugin.defineWindow(function(ctx)
                     if type(model) ~= "table" or type(data) ~= "table" or type(data.tokens) ~= "table" then return 0 end
                     local t = data.tokens
                     local c = type(t.cache) == "table" and t.cache or {}
-                    local p = priceOf(model)
+                    local ok, now = pcall(function() return os.time() * 1000 end)
+                    if not ok then now = 0 end
+                    local p = priceFor(model, (t.input or 0) + (c.read or 0), now)
                     return (((t.input or 0) * p.input + ((t.output or 0) + (t.reasoning or 0)) * p.output + (c.read or 0) * p.read + (c.write or 0) * p.write) / 1000000)
                 end
 
@@ -382,17 +495,11 @@ return plugin.defineWindow(function(ctx)
                 table.insert(children, section("使用趋势", "本机 OpenCode 统计"))
                 table.insert(children, ui.row({ gap = 14, w = "full" }, {
                     card("近 7 天 · Steps", { barChart(week and week.activity or nil, 7, "accent") }),
-                    card("近 7 天 · Tokens", {
-                        ui.text(week and compact(tokens(week.tokens)) or "—", { size = 20, weight = "semibold" }),
-                        ui.text("近 7 天合计", { size = 10, color = "text-weaker" }),
-                    }),
+                    card("近 7 天 · Tokens", { tokenBars(7) }),
                 }))
                 table.insert(children, ui.row({ gap = 14, w = "full" }, {
                     card("近 30 天 · Steps", { barChart(month and month.activity or nil, 30, "accent") }),
-                    card("近 30 天 · Tokens", {
-                        ui.text(month and compact(tokens(month.tokens)) or "—", { size = 20, weight = "semibold" }),
-                        ui.text("近 30 天合计", { size = 10, color = "text-weaker" }),
-                    }),
+                    card("近 30 天 · Tokens", { tokenBars(30) }),
                 }))
 
                 local modelStats = modelRange == "week" and week or month
@@ -525,6 +632,11 @@ return plugin.defineWindow(function(ctx)
 
                 table.insert(children, ui.text("额度百分比来自 OpenCode Go 官方接口；今日、趋势、按模型数据来自本机 OpenCode 会话统计，只包含这台机器。", { size = 10, color = "text-weaker", wrap = true }))
                 table.insert(children, ui.text("金额是按公开价格表估算的参考值，不能替代官方账单。", { size = 10, color = "text-weaker", wrap = true }))
+                table.insert(children, ui.button({
+                    text = "查看官方 Go 用量与限额说明",
+                    size = "small",
+                    onPress = view:Handler(function() System:OpenExternal("https://opencode.ai/v2/docs/console/go/") end),
+                }))
                 table.insert(children, ui.button({ text = "刷新", size = "small", onPress = view:Handler(function() refresh() end) }))
 
                 return ui.col({ w = "full", pad = 14, gap = 14, fill = "surface-1", scrollY = true }, children)
