@@ -76,6 +76,16 @@ Each quota card also projects when the window would reach 100% at the current pa
 
 The request log at the bottom of the panel is built from local OpenCode session messages. It reads only local data and never calls a model, so browsing it does not consume tokens. It defaults to the 20 most recent calls and loads more on demand.
 
+## Rune (Rust desktop)
+
+The Rune client does not load Electron `./gui-experimental` plugins (see [opencode-rune#1633](https://github.com/anomalyco/opencode-rune/issues/1633)). A separate native Luau plugin is provided in `rune/`:
+
+```powershell
+Copy-Item -Recurse rune "$env:APPDATA\rune-opencode\plugins\opencode-go-usage"
+```
+
+Restart Rune and approve the plugin when asked. It adds a `Go 5h / 周 / 月` composer pill, a `Go 用量` side panel, and the `/go-usage` slash command. It calls the same server RPC as the Electron GUI, so no extra API key is needed.
+
 ## How it works
 
 The server part of the plugin resolves the active `opencode-go` integration through OpenCode's own integration API, then calls:

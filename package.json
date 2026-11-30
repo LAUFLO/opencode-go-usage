@@ -37,6 +37,7 @@
     "index.ts",
     "src",
     "gui-experimental.cjs",
+    "rune",
     "vite.config.ts",
     "tsconfig.gui.json"
   ]

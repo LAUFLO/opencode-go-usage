@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "opencode-go-usage"
+name = "OpenCode Go Usage"
+version = "0.1.0"
+contract = "1.0"
+description = "Real-time OpenCode Go quota in the composer and a side panel"
