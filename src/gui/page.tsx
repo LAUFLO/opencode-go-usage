@@ -109,7 +109,7 @@ export function UsagePage(props: {
   logsError: Accessor<string | undefined>
   logsLoading: Accessor<boolean>
   logsLimit: Accessor<number>
-  consoleUsage: Accessor<ConsoleUsage | undefined>
+  consoleUsage?: Accessor<ConsoleUsage | undefined>
   onLoadLogs: () => void
   onRefreshLogs: () => void
   dark: Accessor<boolean>
@@ -228,7 +228,7 @@ export function UsagePage(props: {
         </div>
       </Show>
 
-      <Show when={props.consoleUsage()?.ok ? props.consoleUsage() : undefined}>
+      <Show when={props.consoleUsage?.()?.ok ? props.consoleUsage?.() : undefined}>
         {(usage) => (
           <Section title="官方工作区用量" hint="Console Usage export · 近 30 天">
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">

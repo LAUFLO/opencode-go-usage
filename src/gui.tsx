@@ -400,6 +400,7 @@ export default Plugin.define({
           prefs={prefsStore}
           projects={projects}
           copyState={copyState}
+          consoleUsage={consoleUsage}
           logs={logs}
           logsError={logsError}
           logsLoading={logsLoading}
