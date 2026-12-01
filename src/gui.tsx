@@ -230,6 +230,7 @@ export default Plugin.define({
       void loadModels(true)
       void loadLimits()
       void loadProjects()
+      void loadConsoleUsage(true)
       void loadLogs(true)
     }
 
@@ -324,11 +325,13 @@ export default Plugin.define({
     void loadStats()
     void loadLimits()
     void loadProjects()
+    void loadConsoleUsage()
 
     let lastUsage = Date.now()
     let lastStats = Date.now()
     let lastModels = Date.now()
     let lastLimits = Date.now()
+    let lastConsole = Date.now()
 
     let lastProject = prefs.value.projectID ?? "all"
     createEffect(() => {
@@ -358,6 +361,10 @@ export default Plugin.define({
       if (now - lastLimits >= LIMITS_INTERVAL) {
         lastLimits = now
         void loadLimits()
+      }
+      if (now - lastConsole >= 5 * 60_000) {
+        lastConsole = now
+        void loadConsoleUsage()
       }
       if (logs() !== undefined && now - lastLogsAttempt >= LOG_AUTO_REFRESH) {
         void loadLogs(true)
