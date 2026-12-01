@@ -3,6 +3,7 @@ import type { ConsoleUsage, GoModel, Meter, UsageSnapshot } from "../rpc.ts"
 import type { ConsoleLimits, Prefs, StatsBundle } from "./types"
 import type { RequestLog } from "./logs"
 import { Select } from "./select"
+import { Section, StatTile } from "./charts"
 import { estimateCost, averageContext } from "./model-table"
 import { ConsoleSection, DataNotes, HealthSection, LogsSection, ModelSection, TodaySection, TrendSection } from "./sections"
 import {
@@ -225,6 +226,18 @@ export function UsagePage(props: {
             在 OpenCode 中运行 /connect，选择 OpenCode Go 并填入 API key 后即可显示额度。
           </div>
         </div>
+      </Show>
+
+      <Show when={props.consoleUsage()?.ok ? props.consoleUsage() : undefined}>
+        {(usage) => (
+          <Section title="官方工作区用量" hint="Console Usage export · 近 30 天">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
+              <StatTile label="Cost" value={formatMoney(usage().total.cost)} hint="工作区真实成本" />
+              <StatTile label="Requests" value={formatNumber(usage().total.requests)} hint="工作区请求数" />
+              <StatTile label="Tokens" value={formatTokens(usage().total.tokens)} hint="工作区 tokens" />
+            </div>
+          </Section>
+        )}
       </Show>
 
       <Show when={connected()}>
