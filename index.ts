@@ -207,11 +207,20 @@ export default Plugin.define({
 
     const getCredential = async (): Promise<{ key: string } | { error: string }> => {
       try {
-        const connection = await ctx.integration.connection.active("opencode-go")
-        if (!connection) return { error: "尚未连接 OpenCode Go，请先在 OpenCode 中连接该提供商。" }
+        // Go 现在共用 Console (opencode) 的 OAuth 连接；opencode-go 仅作旧版回退
+        const connection =
+          (await ctx.integration.connection.active("opencode")) ??
+          (await ctx.integration.connection.active("opencode-go"))
+        if (!connection) return { error: "尚未连接 OpenCode Console，请先运行 /connect 登录 OpenCode 账号。" }
         const credential = await ctx.integration.connection.resolve(connection)
-        if (!credential || credential.type !== "key") return { error: "OpenCode Go 凭据不可用。" }
-        return { key: credential.key }
+        if (!credential) return { error: "OpenCode Console 凭据不可用。" }
+        // Console 登录返回 OAuth 凭据，其 access token 可直接作为 Bearer key
+        const key =
+          credential.type === "key"
+            ? credential.key
+            : (credential as { access?: unknown }).access
+        if (typeof key !== "string" || !key) return { error: `无法从 ${credential.type} 凭据中取得 API key。` }
+        return { key }
       } catch (error) {
         return { error: `读取 OpenCode Go 凭据失败：${String(error)}` }
       }
